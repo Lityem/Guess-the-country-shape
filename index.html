@@ -1,0 +1,330 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+<title>Real Country Shape Guessr — Single File</title>
+<style>
+  :root{--bg:#0b1020;--edge:rgba(255,255,255,.1);--text:#e6e8ef;--muted:#aab1d6;--brand:#7c3aed;--accent:#06b6d4;--ok:#10b981;--bad:#ef4444}
+  *{box-sizing:border-box}
+  body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,Arial,sans-serif;background:
+    radial-gradient(1000px 600px at 10% -10%, #1b2655 0%, transparent 60%),
+    radial-gradient(800px 500px at 110% 0%, #07223b 0%, transparent 55%), #0b1020; color:var(--text)}
+  .wrap{max-width:1100px;margin:0 auto;padding:20px}
+  header{text-align:center;margin:6px 0 14px}
+  h1{font-size:clamp(26px,5vw,40px);letter-spacing:-.02em;margin:8px 0}
+  .subtitle{color:var(--muted);font-size:14px}
+  .card{background:linear-gradient(180deg,#0f1833,#0e1530);border:1px solid var(--edge);border-radius:18px;padding:16px;box-shadow:0 10px 40px rgba(0,0,0,.35)}
+  .controls{display:grid;gap:12px;grid-template-columns:1fr}
+  @media (min-width:860px){.controls{grid-template-columns:repeat(5,1fr)}}
+  select,button,input[type="text"],label.toggle{width:100%;padding:12px;border-radius:12px;border:1px solid var(--edge);background:rgba(255,255,255,.05);color:var(--text);font-weight:600}
+  button{cursor:pointer}
+  .primary{background:linear-gradient(90deg,var(--brand),var(--accent));color:white;border:0}
+  .ghost{background:transparent}
+  .pill{display:inline-block;border:1px solid var(--edge);border-radius:999px;padding:6px 10px;font-size:12px;color:var(--muted)}
+  .game{margin-top:16px}
+  .topbar{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+  .progress{flex:1;height:10px;background:rgba(255,255,255,.08);border-radius:999px;overflow:hidden}
+  .progress>div{height:100%;width:0;background:linear-gradient(90deg,var(--brand),var(--accent));transition:width .3s ease}
+  .stage{display:grid;place-items:center;margin:18px 0}
+  svg{width:min(900px,96%);height:auto;background:rgba(255,255,255,.03);border-radius:12px;border:1px solid var(--edge)}
+  .shape{fill:#dbeafe;stroke:#93c5fd;stroke-width:1.1}
+  .choices{display:grid;gap:12px}
+  @media (min-width:720px){.choices{grid-template-columns:1fr 1fr}}
+  .choice{padding:12px 14px;border-radius:12px;border:1px solid var(--edge);background:rgba(255,255,255,.035);text-align:left;font-weight:600}
+  .choice.correct{outline:2px solid var(--ok)} .choice.wrong{outline:2px solid var(--bad)}
+  .meta{color:var(--muted);font-size:13px;margin-top:6px}
+  .bottom{display:flex;gap:10px;flex-wrap:wrap;margin-top:12px}
+  .score{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px;margin-top:12px}
+  .box{background:rgba(255,255,255,.04);border:1px solid var(--edge);border-radius:12px;padding:10px}
+  .end{display:none}.end.active{display:block}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <span class="pill">First run downloads data, then works offline</span>
+    <h1>Real Country Shape Guessr</h1>
+    <div class="subtitle">Accurate silhouettes from GeoJSON (cached in your browser).</div>
+  </header>
+
+  <div class="card">
+    <div class="controls">
+      <div>
+        <label class="pill">Mode</label>
+        <select id="mode">
+          <option value="mc" selected>Multiple Choice (4 options)</option>
+          <option value="type">Type the Name</option>
+        </select>
+      </div>
+      <div>
+        <label class="pill">Run</label>
+        <select id="run">
+          <option value="full" selected>Full-run (all countries)</option>
+          <option value="20">Quick 20</option>
+          <option value="50">Speed 50</option>
+        </select>
+      </div>
+      <div>
+        <label class="pill">Trick mode</label>
+        <label class="toggle"><input type="checkbox" id="trick"> Random rotate/flip</label>
+      </div>
+      <div style="display:grid;gap:12px;grid-template-columns:1fr 1fr">
+        <button id="start" class="primary">Start</button>
+        <button id="reset" class="ghost">Reset</button>
+      </div>
+      <button id="clearCache" class="ghost">Clear cache</button>
+    </div>
+
+    <div class="game" id="game" style="display:none">
+      <div class="topbar">
+        <div class="pill" id="counter">0 / 0</div>
+        <div class="progress"><div id="bar"></div></div>
+        <div class="pill" id="accuracy">—</div>
+      </div>
+
+      <div class="stage">
+        <svg id="svg" viewBox="0 0 900 540" role="img" aria-label="Country silhouette">
+          <g id="g"></g>
+        </svg>
+      </div>
+
+      <div id="mc" style="display:none">
+        <div class="choices" id="choices"></div>
+      </div>
+
+      <div id="type" style="display:none">
+        <input id="typeInput" type="text" placeholder="Type the country" autocomplete="off" spellcheck="false"/>
+        <div class="bottom">
+          <button id="submitType" class="primary">Submit</button>
+          <button id="reveal" class="ghost">I give up</button>
+        </div>
+      </div>
+
+      <div class="meta" id="hint"></div>
+
+      <div class="bottom">
+        <button id="skip" class="ghost">Skip</button>
+        <button id="hintBtn" class="ghost">Hint</button>
+        <button id="next" class="primary" disabled>Next</button>
+      </div>
+
+      <div class="score">
+        <div class="box">Correct: <b id="good">0</b></div>
+        <div class="box">Wrong: <b id="bad">0</b></div>
+        <div class="box">Streak: <b id="streak">0</b></div>
+        <div class="box">Time: <b id="time">0s</b></div>
+      </div>
+    </div>
+
+    <div id="end" class="end">
+      <h2 style="margin:8px 0 0">Run complete 🎉</h2>
+      <p class="subtitle" id="summary">Nice run.</p>
+    </div>
+  </div>
+
+  <p class="subtitle" style="margin-top:10px">Tip: first run needs internet to cache the dataset; after that, you’re chill offline.</p>
+</div>
+
+<script>
+/* -------------------- minimal helpers -------------------- */
+const $=(q,el=document)=>el.querySelector(q);
+const $$=(q,el=document)=>Array.from(el.querySelectorAll(q));
+const shuffle=a=>{for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a};
+const normalize=s=>s.toLowerCase().normalize('NFD').replace(/\p{Diacritic}/gu,'').replace(/[^a-z0-9 ]/g,'').replace(/\s+/g,' ').trim();
+
+/* -------------------- DOM refs -------------------- */
+const modeSel=$('#mode'), runSel=$('#run'), trick=$('#trick'), startBtn=$('#start'), resetBtn=$('#reset'), clearBtn=$('#clearCache');
+const game=$('#game'), svg=$('#svg'), g=$('#g'), mcWrap=$('#mc'), choices=$('#choices'), typeWrap=$('#type'), typeInput=$('#typeInput');
+const submitType=$('#submitType'), revealBtn=$('#reveal');
+const bar=$('#bar'), counter=$('#counter'), accuracy=$('#accuracy'), hint=$('#hint'), nextBtn=$('#next'), skipBtn=$('#skip'), hintBtn=$('#hintBtn');
+const goodEl=$('#good'), badEl=$('#bad'), streakEl=$('#streak'), timeEl=$('#time'), endWrap=$('#end'), summary=$('#summary');
+
+/* -------------------- state -------------------- */
+const CACHE_KEY='shapequiz:geo-countries:v1';
+let FEATURES=[]; // [{name, geom}] GeoJSON features
+let pool=[], order=[], idx=0, correct=0, wrong=0, streak=0, answered=false, startedAt=0, timerInt=null, runLength=0;
+
+/* -------------------- geo / render -------------------- */
+// Simple spherical mercator -> screen
+const W=900, H=540, PAD=40;
+function mercator([lon,lat]){ // deg -> px
+  const lambda=(lon*Math.PI)/180, phi=(lat*Math.PI)/180;
+  const x=(lambda+Math.PI)/(2*Math.PI)*W;
+  const y=(1 - Math.log(Math.tan(Math.PI/4 + phi/2))/Math.PI)/2*H;
+  return [x,y];
+}
+// Builds an SVG path from GeoJSON geometry, auto-fitted to viewBox
+function buildPath(geom){
+  // collect all projected points to get bbox
+  const pts=[];
+  function projRing(ring){
+    return ring.map(([lon,lat])=>{
+      const p=mercator([lon,lat]); pts.push(p); return p;
+    });
+  }
+  function polyToPath(coords){
+    // first polygon is exterior, the rest holes
+    const parts=coords.map((ring,i)=>{
+      const pr=projRing(ring);
+      return (i===0? 'M':' M')+pr.map(p=>p.join(' ')).join(' L ')+' Z';
+    });
+    return parts.join(' ');
+  }
+  let d='';
+  if(geom.type==='Polygon'){ d=polyToPath(geom.coordinates); }
+  else if(geom.type==='MultiPolygon'){ d=geom.coordinates.map(poly=>polyToPath(poly)).join(' '); }
+  else return '';
+  // fit to stage
+  const xs=pts.map(p=>p[0]), ys=pts.map(p=>p[1]);
+  const minX=Math.min(...xs), maxX=Math.max(...xs), minY=Math.min(...ys), maxY=Math.max(...ys);
+  const w=maxX-minX, h=maxY-minY;
+  const sx=(W-2*PAD)/w, sy=(H-2*PAD)/h, s=Math.min(sx,sy)*0.92;
+  const cx=minX+w/2, cy=minY+h/2;
+  const tx= W/2 - s*cx, ty= H/2 - s*cy;
+  return { d, transform:`matrix(${s} 0 0 ${s} ${tx} ${ty})` };
+}
+function renderShape(item){
+  g.innerHTML='';
+  const {d,transform}=buildPath(item.geom);
+  const p=document.createElementNS('http://www.w3.org/2000/svg','path');
+  p.setAttribute('class','shape'); p.setAttribute('d',d); g.appendChild(p);
+  g.setAttribute('transform', transform);
+  if(trick.checked){
+    const transforms=['','rotate(90 450 270)','rotate(180 450 270)','rotate(270 450 270)','translate(450 270) scale(-1 1) translate(-450 -270)','translate(450 270) scale(1 -1) translate(-450 -270)'];
+    const t=transforms[Math.floor(Math.random()*transforms.length)];
+    g.setAttribute('transform', `${transform} ${t}`.trim());
+  }
+}
+
+/* -------------------- dataset load & cache -------------------- */
+clearBtn.onclick=()=>{ localStorage.removeItem(CACHE_KEY); alert('Cache cleared. Press Start.'); };
+
+async function loadGeo(){
+  const cached=localStorage.getItem(CACHE_KEY);
+  if(cached){ try{ const out=JSON.parse(cached); if(Array.isArray(out) && out.length>150) return out; }catch(e){} }
+  // 2 mirrors (both CORS-friendly)
+  const urls=[
+    'https://raw.githubusercontent.com/datasets/geo-countries/master/data/countries.geojson',
+    'https://raw.githubusercontent.com/johan/world.geo.json/master/countries.geo.json'
+  ];
+  let geo=null, lastErr=null;
+  for(const u of urls){
+    try{ const r=await fetch(u,{cache:'reload'}); if(!r.ok) throw new Error('HTTP '+r.status); geo=await r.json(); break; }
+    catch(e){ lastErr=e; }
+  }
+  if(!geo) throw lastErr||new Error('Failed to fetch GeoJSON');
+  // Normalize features
+  const feats=(geo.features||[])
+    .map(f=>{
+      const p=f.properties||{};
+      const name=p.ADMIN||p.admin||p.NAME||p.name||p.Country||p.country||'';
+      return {name, geom:f.geometry};
+    })
+    .filter(f=>f.name && !/antarctica/i.test(f.name));
+  localStorage.setItem(CACHE_KEY, JSON.stringify(feats));
+  return feats;
+}
+
+/* -------------------- quiz logic -------------------- */
+function updateHUD(){
+  const total=isFinite(runLength)? runLength : idx+1;
+  counter.textContent=`${Math.min(idx+1,total)} / ${isFinite(runLength)? runLength : '∞'}`;
+  const pct=isFinite(runLength)? (idx/runLength)*100 : (idx/(idx+1))*100;
+  bar.style.width=Math.min(100,pct)+'%';
+  const acc=(correct+wrong)? Math.round(100*correct/(correct+wrong)) : 100;
+  accuracy.textContent=`Accuracy ${acc}%`;
+  goodEl.textContent=String(correct); badEl.textContent=String(wrong); streakEl.textContent=String(streak);
+}
+
+function renderChoices(correctItem){
+  const others=shuffle(pool.filter(p=>p!==correctItem)).slice(0,3);
+  const opts=shuffle([correctItem,...others]);
+  choices.innerHTML='';
+  opts.forEach(opt=>{
+    const btn=document.createElement('button');
+    btn.type='button'; btn.className='choice'; btn.textContent=opt.name;
+    btn.onclick=()=>{
+      if(answered) return; answered=true;
+      if(opt===correctItem){ btn.classList.add('correct'); correct++; streak++; }
+      else{ btn.classList.add('wrong'); streak=0; wrong++; [...choices.children].forEach(c=>{ if(c.textContent===correctItem.name) c.classList.add('correct'); }); }
+      nextBtn.disabled=false; updateHUD();
+    };
+    choices.appendChild(btn);
+  });
+}
+
+function giveHint(){
+  const it=pool[order[idx]];
+  const words=it.name.split(/\s+/).length; const first=it.name[0];
+  hint.textContent=`Starts with: ${first} · Words: ${words}`;
+}
+
+function nextQuestion(){
+  answered=false; nextBtn.disabled=true; hint.textContent='';
+  if(idx>=order.length){ return endGame(); }
+  const item=pool[order[idx]];
+  renderShape(item);
+  if(modeSel.value==='mc'){ mcWrap.style.display=''; typeWrap.style.display='none'; renderChoices(item); }
+  else { mcWrap.style.display='none'; typeWrap.style.display=''; typeInput.value=''; typeInput.focus(); }
+  updateHUD();
+}
+
+function endGame(){
+  game.style.display='none'; endWrap.classList.add('active'); clearInterval(timerInt);
+  const total=correct+wrong; const acc=total? Math.round(100*correct/total):100;
+  summary.innerHTML=`You completed <b>${isFinite(runLength)? runLength: total}</b> shapes · Accuracy <b>${acc}%</b> · Time <b>${timeEl.textContent}</b>`;
+}
+
+function hardReset(){
+  correct=0; wrong=0; streak=0; idx=0; answered=false; timeEl.textContent='0s';
+  if(timerInt) clearInterval(timerInt);
+  bar.style.width='0%'; accuracy.textContent='—'; counter.textContent='0/0';
+  endWrap.classList.remove('active'); game.style.display='none'; g.innerHTML=''; g.removeAttribute('transform');
+}
+
+function planRun(){ const r=runSel.value; if(r==='full') return pool.length; return parseInt(r,10); }
+
+/* -------------------- events -------------------- */
+startBtn.onclick = async ()=>{
+  try{
+    hardReset(); startBtn.disabled=true; startBtn.textContent='Loading data…';
+    FEATURES = await loadGeo();
+    pool = FEATURES.slice();
+    order = shuffle([...Array(pool.length).keys()]);
+    runLength = planRun(); if(isFinite(runLength)) order = order.slice(0, runLength);
+    game.style.display=''; startBtn.textContent='Start'; startBtn.disabled=false;
+    startedAt=Date.now(); timerInt=setInterval(()=>{ const s=Math.floor((Date.now()-startedAt)/1000); timeEl.textContent=s+'s'; },1000);
+    if(modeSel.value==='mc'){ mcWrap.style.display=''; typeWrap.style.display='none'; } else { mcWrap.style.display='none'; typeWrap.style.display=''; }
+    nextQuestion();
+  }catch(e){
+    console.error(e);
+    alert('Could not load country shapes. Check internet on first run, then try again. After the first successful load, it works offline.');
+    startBtn.textContent='Start'; startBtn.disabled=false;
+  }
+};
+resetBtn.onclick = hardReset;
+nextBtn.onclick = ()=>{ if(!answered) return; idx++; nextQuestion(); };
+skipBtn.onclick = ()=>{ if(answered) return; wrong++; streak=0; answered=true; nextBtn.disabled=false; updateHUD(); };
+hintBtn.onclick = giveHint;
+
+submitType.onclick = ()=>{
+  if(answered) return;
+  const item=pool[order[idx]]; const guess=normalize(typeInput.value); if(!guess) return;
+  const ans=normalize(item.name);
+  if(ans===guess){ correct++; streak++; hint.textContent=`Correct: ${item.name}`; }
+  else{ wrong++; streak=0; hint.innerHTML=`Wrong — it was <b>${item.name}</b>`; }
+  answered=true; nextBtn.disabled=false; updateHUD();
+};
+revealBtn.onclick = ()=>{ if(answered) return; const item=pool[order[idx]]; answered=true; wrong++; streak=0; nextBtn.disabled=false; hint.innerHTML=`It was <b>${item.name}</b>`; updateHUD(); };
+
+document.addEventListener('keydown', e=>{
+  if(game.style.display==='none') return;
+  const k=e.key;
+  if(modeSel.value==='mc' && ['1','2','3','4'].includes(k)){ const b=choices.children[+k-1]; if(b) b.click(); }
+  if(k==='Enter' && modeSel.value==='type' && !answered){ submitType.click(); }
+  if(k.toLowerCase()==='n' && !nextBtn.disabled){ nextBtn.click(); }
+});
+</script>
+</body>
+</html>
